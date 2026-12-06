@@ -15,7 +15,7 @@
   var MIN_SPRINT = (cfg.MIN_SPRINT != null) ? Number(cfg.MIN_SPRINT) : null;
   var REQUIRE_AUTH = cfg.REQUIRE_AUTH !== false;
 
-  var data = { items: [], sprints: [], flow: [], risks: [], burndown: [], repos: [], vulns: [], funnels: [], abandoned: [], reengage: [], appstore: [] };
+  var data = { items: [], sprints: [], flow: [], risks: [], burndown: [], repos: [], vulns: [], funnels: [], abandoned: [], reengage: [], appstore: [], crashlytics: [], crashlyticsIssues: [] };
   var velChart, statusChart, burnChart, vulnChart, sbc = null, loadedOnce = false, selectedSprint = null, _collapse = {};
 
   // ---------- helpers ----------
@@ -1586,7 +1586,7 @@
     if (isEng) renderEng();
     if (isFun) renderFunnels();
     if (isMkt) renderMarketing();
-    if (isAppStore) renderAppStore();
+    if (isAppStore) { renderAppStore(); renderCrashlytics(); }
     if (isPerf) renderPerformance();
   }
 
@@ -2730,6 +2730,123 @@
     var h = Math.floor(m / 60); if (h < 24) return h + (h === 1 ? " hour ago" : " hours ago");
     var d = Math.floor(h / 24); return d + (d === 1 ? " day ago" : " days ago");
   }
+  // Firebase Crashlytics — app-stability report for BOTH prod apps, shown in the
+  // App Analytics tab (independent of the iOS/Android sub-tab). Reads fact_crashlytics
+  // (tidy daily rows) + fact_crashlytics_issues. Crash-free users % is the headline;
+  // the daily email-alert routine fires when it drops below 99% for either platform.
+  function renderCrashlytics() {
+    var box = el("crashKpis"); if (!box) return;
+    var rows = (data.crashlytics || []), issues = (data.crashlyticsIssues || []);
+    var empty = el("crashEmpty");
+    function chartCard(id, on) { var c = el(id); if (c && c.closest(".chartcard")) c.closest(".chartcard").style.display = on ? "" : "none"; }
+    if (!rows.length) {
+      box.innerHTML = "";
+      if (empty) {
+        empty.innerHTML = "📵 <b>No Crashlytics data yet.</b> Apply <b>sql/fact_crashlytics.sql</b> in Supabase, then the hourly sync fills this once the Firebase service account has the <b>Firebase Crashlytics Viewer</b> role on <code>dallal-e23a2</code>. Run now: <code>python3 etl_crashlytics.py --supabase</code>.";
+        empty.classList.remove("hidden");
+      }
+      chartCard("crashCfuChart", false); chartCard("crashEventsChart", false);
+      if (el("crashIssues")) el("crashIssues").innerHTML = "";
+      if (el("crashSource")) el("crashSource").innerHTML = "";
+      return;
+    }
+    if (empty) empty.classList.add("hidden");
+    chartCard("crashCfuChart", true); chartCard("crashEventsChart", true);
+
+    function byPM(p, m) { var o = {}; rows.forEach(function (r) { if ((r.platform || "") === p && (r.metric || "") === m && r.date) o[r.date] = num(r.value); }); return o; }
+    function latest(o) { var k = Object.keys(o).sort(); return k.length ? o[k[k.length - 1]] : null; }
+    function avg(o) { var k = Object.keys(o); if (!k.length) return null; var s = 0; k.forEach(function (d) { s += o[d]; }); return s / k.length; }
+    function ssum(o) { var s = 0; Object.keys(o).forEach(function (d) { s += o[d]; }); return s; }
+
+    var dset = {}; rows.forEach(function (r) { if (r.date) dset[r.date] = 1; });
+    var dates = Object.keys(dset).sort();
+    var through = dates.length ? dates[dates.length - 1] : "";
+    var lastSync = null; rows.forEach(function (r) { if (r.updated_at) { var t = new Date(r.updated_at).getTime(); if (!isNaN(t) && (lastSync == null || t > lastSync)) lastSync = t; } });
+
+    var iCfu = byPM("ios", "crash_free_users_pct"), aCfu = byPM("android", "crash_free_users_pct");
+    var iCfs = byPM("ios", "crash_free_sessions_pct"), aCfs = byPM("android", "crash_free_sessions_pct");
+    var iCr = byPM("ios", "crashes"), aCr = byPM("android", "crashes");
+    var iNf = byPM("ios", "non_fatals"), aNf = byPM("android", "non_fatals"), aAnr = byPM("android", "anrs");
+
+    // FATAL crashes = all events − non-fatals − ANRs (Crashlytics "crashes" aggregates every error type).
+    function fatalSeries(cr, nf, anr) { return dates.map(function (d) { return Math.max(0, (cr[d] || 0) - (nf[d] || 0) - (anr ? (anr[d] || 0) : 0)); }); }
+    var iFatal = fatalSeries(iCr, iNf, null), aFatal = fatalSeries(aCr, aNf, aAnr);
+    var totFatal = iFatal.concat(aFatal).reduce(function (a, b) { return a + b; }, 0);
+    var totAnr = ssum(aAnr);
+
+    function cfColor(v) { return v == null ? "#9aa6bb" : v < 99 ? "#c62828" : v < 99.5 ? "#b9820a" : "#2e7d32"; }
+    function pct(v) { return v == null ? "—" : (Math.round(v * 100) / 100) + "%"; }
+    function pctVal(v) { return '<span style="color:' + cfColor(v) + ';font-weight:700">' + pct(v) + '</span>'; }
+    function subAvg(o) { var a = avg(o); return a == null ? "no data" : ("avg " + pct(a) + " · " + dates.length + "d"); }
+    function escA(s) { return (typeof escAttr === "function") ? escAttr(s) : esc(s); }
+    function card(title, value, icon, color, subtxt, tip) {
+      var t = tip ? ' <span class="tip" data-tip="' + escA(tip) + '">i</span>' : '';
+      return '<div class="mcard" style="--mc:' + color + '"><div class="mcard-top"><span class="mcard-ic">' + icon + '</span><span class="mcard-title">' + title + t + '</span></div>' +
+        '<div class="mcard-val">' + value + '</div>' + (subtxt ? '<div class="mcard-sub">' + subtxt + '</div>' : '') + '</div>';
+    }
+
+    box.innerHTML =
+      card("iOS · Crash-Free Users", pctVal(latest(iCfu)), "🍏", "#5a5be6", subAvg(iCfu), "Share of iOS users with no fatal crash on the latest day. Turns red below 99% — the email-alert threshold.") +
+      card("Android · Crash-Free Users", pctVal(latest(aCfu)), "🤖", "#0ea89a", subAvg(aCfu), "Share of Android users with no fatal crash on the latest day. Turns red below 99% — the email-alert threshold.") +
+      card("iOS · Crash-Free Sessions", pctVal(latest(iCfs)), "📲", "#7b61ff", subAvg(iCfs), "Share of iOS sessions with no fatal crash.") +
+      card("Android · Crash-Free Sessions", pctVal(latest(aCfs)), "📲", "#7b61ff", subAvg(aCfs), "Share of Android sessions with no fatal crash.") +
+      card("Crashes", fmtInt(totFatal), "💥", "#ef4444", "fatal · iOS+Android · " + dates.length + "d", "Fatal crashes across both apps over the loaded window (all events minus non-fatals and ANRs).") +
+      card("ANRs", fmtInt(totAnr), "⚠️", "#f5883f", (totAnr ? "Android · " + dates.length + "d" : "none"), "App Not Responding events (Android) over the window — the UI froze. Lower is better.");
+
+    // Crash-free users % by day — zoomed y-axis with a 99% alert reference line.
+    var cfuVals = []; dates.forEach(function (d) { if (iCfu[d] != null) cfuVals.push(iCfu[d]); if (aCfu[d] != null) cfuVals.push(aCfu[d]); });
+    var yMin = cfuVals.length ? Math.max(90, Math.floor(Math.min.apply(null, cfuVals.concat(99)) - 0.5)) : 95;
+    var shortWin = dates.length <= 12;
+    mkChart("crashCfuChart", {
+      type: "line",
+      data: { labels: dates.map(function (d) { return d.slice(5); }), datasets: [
+        { label: "iOS", data: dates.map(function (d) { return iCfu[d] != null ? iCfu[d] : null; }), borderColor: AS_BLUE, backgroundColor: "transparent", tension: 0.32, borderWidth: 2, pointRadius: shortWin ? 3.5 : 0, pointBackgroundColor: AS_BLUE, spanGaps: true },
+        { label: "Android", data: dates.map(function (d) { return aCfu[d] != null ? aCfu[d] : null; }), borderColor: AS_TEAL, backgroundColor: "transparent", tension: 0.32, borderWidth: 2, pointRadius: shortWin ? 3.5 : 0, pointBackgroundColor: AS_TEAL, spanGaps: true },
+        { label: "99% alert line", data: dates.map(function () { return 99; }), borderColor: "#c62828", borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, fill: false }
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        plugins: { legend: { display: true, labels: { boxWidth: 12, usePointStyle: true, font: { size: 11 } } },
+          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ": " + (Math.round(c.parsed.y * 100) / 100) + "%"; } } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8, font: { size: 10 } } },
+          y: { min: yMin, max: 100, ticks: { font: { size: 10 }, callback: function (v) { return v + "%"; } }, grid: { color: "#eef1f5" } } }
+      }
+    });
+
+    asLineChart("crashEventsChart", dates, [
+      { label: "iOS crashes", data: iFatal, color: AS_RED, fill: true },
+      { label: "Android crashes", data: aFatal, color: AS_AMBER },
+      { label: "Android ANRs", data: dates.map(function (d) { return aAnr[d] || 0; }), color: AS_PURPLE }
+    ]);
+
+    // Top issues across both platforms, worst (most events) first.
+    var win = el("crashIssuesWin");
+    if (win) win.textContent = issues.length ? ("· " + issues.length + " open · through " + through) : "";
+    var etColor = { FATAL: "#c62828", ANR: "#b9820a", NON_FATAL: "#1f6feb" };
+    var sorted = issues.slice().sort(function (a, b) { return num(b.events) - num(a.events); });
+    var ih = sorted.map(function (it) {
+      var pc = (it.platform === "android") ? "🤖 Android" : "🍏 iOS";
+      var et = (it.error_type || "").toUpperCase();
+      var badge = '<span style="font-size:10.5px;font-weight:700;color:#fff;background:' + (etColor[et] || "#64748b") + ';padding:2px 7px;border-radius:999px;white-space:nowrap">' + (et || "ISSUE") + '</span>';
+      var link = it.uri ? '<a href="' + esc(it.uri) + '" target="_blank" rel="noopener" style="color:var(--accent,#1f6feb);text-decoration:none;font-weight:700" title="Open in Firebase Console">↗</a>' : '';
+      var ver = it.last_seen_version ? '<div class="muted" style="font-size:11px;margin-top:2px">v' + esc(it.first_seen_version || "") + (it.last_seen_version !== it.first_seen_version ? "–" + esc(it.last_seen_version) : "") + '</div>' : '';
+      return '<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 2px;border-bottom:1px solid var(--line,#eef1f5)">' +
+        '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-width:84px">' + badge + '<span class="muted" style="font-size:11px">' + pc + '</span></div>' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;word-break:break-word">' + esc(it.title || "(untitled)") + '</div>' +
+        '<div class="muted" style="font-size:12px;word-break:break-word">' + esc(it.subtitle || "") + '</div>' + ver + '</div>' +
+        '<div style="text-align:right;white-space:nowrap;min-width:48px"><div style="font-weight:700">' + fmtInt(num(it.events)) + '</div><div class="muted" style="font-size:11px">events</div></div>' +
+        '<div style="text-align:right;white-space:nowrap;min-width:48px"><div style="font-weight:700">' + fmtInt(num(it.impacted_users)) + '</div><div class="muted" style="font-size:11px">users</div></div>' +
+        '<div style="padding-top:2px">' + link + '</div></div>';
+    }).join("");
+    if (el("crashIssues")) el("crashIssues").innerHTML = ih || '<div class="muted" style="padding:8px 0">No issues in the current snapshot.</div>';
+
+    var src = el("crashSource");
+    if (src) {
+      var syncTxt = lastSync ? (" · last synced " + asTimeAgo(lastSync)) : "";
+      src.innerHTML = 'Source: <b>Firebase Crashlytics Reports API</b> (prod project <code>dallal-e23a2</code>, iOS + Android apps). <b>Crash-free users %</b> = share of users with no fatal crash; <b>Crashes</b> counts fatals only (excludes non-fatals &amp; ANRs). An <b>email alert</b> fires when crash-free users falls below <b>99%</b> for either platform. Data through <b>' + esc(through) + '</b>' + syncTxt + '.';
+    }
+  }
+
   function renderAppStore() {
     populateAppstoreRange();
     el("tabPlatIos").classList.toggle("active", asPlatform === "ios");
@@ -3328,6 +3445,8 @@
       sbSelect("fact_web_vitals").catch(function () { return []; }),
       sbSelect("fact_uptime").catch(function () { return []; }),
       sbSelect("fact_cycle_time").catch(function () { return []; }),
+      sbSelect("fact_crashlytics").catch(function () { return []; }),
+      sbSelect("fact_crashlytics_issues").catch(function () { return []; }),
     ]).then(function (res) {
       var _preY = window.scrollY;   // preserve scroll across background repaints
       // Skip the repaint entirely when a background refresh brought no meaningful
@@ -3343,6 +3462,7 @@
       data.apiEndpoints = res[12]; data.apiRequests = res[13]; data.retro = res[14]; data.appstore = res[15];
       data.trends = res[16]; data.dueChanges = res[17]; data.uatMoves = res[18]; data.reopens = res[19];
       data.uptimeDaily = res[20]; data.webVitals = res[21]; data.uptimeRaw = res[22]; data.cycleTime = res[23];
+      data.crashlytics = res[24] || []; data.crashlyticsIssues = res[25] || [];
       // Accurate reopen counts (Reopen-column moves merged with the manual field),
       // keyed by task — used everywhere instead of the unreliable reopened_count.
       _reopenMap = {};

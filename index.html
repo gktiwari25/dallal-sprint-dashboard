@@ -428,6 +428,20 @@
     <div class="section"><h2>Top territories &mdash; downloads</h2><div class="body">
       <div id="asTerritories" class="listblock"></div>
     </div></div>
+
+    <div class="section"><h2 class="sech">App Stability &mdash; Firebase Crashlytics
+      <span class="tip" data-tip="Live crash-free rates, crashes and ANRs from Firebase Crashlytics for both production apps (iOS &amp; Android). Crash-free users % = the share of users with no fatal crash. A daily email alert fires when crash-free users falls below 99% for either platform.">i</span>
+    </h2><div class="body">
+      <div class="grid" id="crashKpis"></div>
+      <div id="crashEmpty" class="hidden" style="margin:12px 0 0;padding:10px 12px;border-radius:8px;background:#eaf2ff;border:1px solid #b6cdf2;color:#1c3a63;font-size:12.5px"></div>
+      <div class="charts" style="margin-top:14px">
+        <div class="chartcard"><h3>Crash-free users % by day</h3><div class="chartbox"><canvas id="crashCfuChart"></canvas></div></div>
+        <div class="chartcard"><h3>Crashes &amp; ANRs by day</h3><div class="chartbox"><canvas id="crashEventsChart"></canvas></div></div>
+      </div>
+      <h3 style="margin:16px 0 6px">Top issues <span class="muted" id="crashIssuesWin" style="font-weight:400;font-size:12px"></span></h3>
+      <div id="crashIssues" class="listblock"></div>
+      <p id="crashSource" class="muted" style="margin:12px 0 0;font-size:12.5px"></p>
+    </div></div>
   </div><!-- /appstoreView -->
 
   <div id="performanceView" class="hidden">
@@ -486,6 +500,6 @@
 <script src="config.js?v=240"></script>
 <script src="sample-data.js?v=237"></script>
 <script src="funnels-data.js?v=237"></script>
-<script src="app-v2.js?v=74"></script>
+<script src="app-v2.js?v=75"></script>
 </body>
 </html>
