@@ -34,7 +34,7 @@ window.KPI_META = {
  * 'self'), so GitHub Pages cannot call it. etl_push.py performs the server-side
  * fetch and writes fact_push_kpis; the dashboard reads that table. */
 window.PUSH_CONTRACT = {
-  endpoint: "GET https://uat-api.dallal.com.kw/api/admin/analytics/push_notifications",
+  endpoint: "GET https://api-v2.dallal.com.kw/api/admin/analytics/push_notifications",
   params: "?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD  (max range 90 days)",
   auth: "Authorization: Bearer <admin JWT>",
   blocked_in_browser: ["admin auth (401 for anon)", "no CORS allow-origin from gktiwari25.github.io"],
@@ -43,7 +43,7 @@ window.PUSH_CONTRACT = {
 
 window.KPI_CATALOG = [
   /* ----------------------- A. ALERTS AND NOTIFICATIONS ---------------------
-   * All eight are computed by the UAT Admin Analytics page (Push Notifications
+   * All eight are computed by the Production Admin Analytics API (Push Notifications
    * section) from the Dallal database + event log. The exact response fields
    * are recorded in map.pushField for etl_push.py and the detail panel. */
   {
@@ -56,7 +56,7 @@ window.KPI_CATALOG = [
     map: { avail: "etl", unitKind: "count", summary: true,
       pushField: "seekers_opted_in.value",
       formula: "Distinct seekers with push enabled at period end.",
-      note: "Served by UAT Admin Analytics -> Push Notifications (Seekers opted in). Monthly KPI; the live source window is a rolling date range, so pick 'This Month'/'Last Month' for a true calendar month." } },
+      note: "Served by the Production Admin Analytics API -> Push Notifications (Seekers opted in). Monthly KPI; the live source window is a rolling date range, so pick 'This Month'/'Last Month' for a true calendar month." } },
   {
     id: "A11", name: "Notifications sent per opted-in seeker a month",
     definition: "Notifications sent in the month over A10.",

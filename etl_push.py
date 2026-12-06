@@ -3,7 +3,7 @@
 etl_push.py — Alerts & Notifications (A-series) KPI sync for the KPI Command Center.
 
 The eight A-series KPIs live only in the Dallal admin API:
-    GET https://uat-api.dallal.com.kw/api/admin/analytics/push_notifications
+    GET https://api-v2.dallal.com.kw/api/admin/analytics/push_notifications
         ?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD        (max range 90 days)
     Authorization: Bearer <admin JWT>
 
@@ -19,7 +19,7 @@ short-lived bearer token via DALLAL_ADMIN_TOKEN to run without storing a passwor
     ---------
     SUPABASE_URL=...
     SUPABASE_SERVICE_ROLE_KEY=...          # secret, server-side only
-    DALLAL_ADMIN_API=https://uat-api.dallal.com.kw   # (default)
+    DALLAL_ADMIN_API=https://api-v2.dallal.com.kw   # Production (default); uat-api for UAT
     DALLAL_ADMIN_EMAIL=you@dallal.com.kw
     DALLAL_ADMIN_PASSWORD=...
     # --- or, instead of email+password: ---
@@ -40,7 +40,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-API_BASE = os.environ.get("DALLAL_ADMIN_API", "https://uat-api.dallal.com.kw").rstrip("/")
+API_BASE = os.environ.get("DALLAL_ADMIN_API", "https://api-v2.dallal.com.kw").rstrip("/")
 LOGIN_URL = API_BASE + "/api/admin/auth/login"
 PUSH_URL = API_BASE + "/api/admin/analytics/push_notifications"
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
@@ -147,7 +147,7 @@ def fetch_push(token, start, end):
 
 # --------------------------------------------------------------------------- #
 #  Map the API response to workbook KPI rows.
-#  Field paths verified against the UAT analytics bundle.
+#  Field paths verified against the Production analytics bundle.
 # --------------------------------------------------------------------------- #
 def g(d, *path, default=None):
     cur = d

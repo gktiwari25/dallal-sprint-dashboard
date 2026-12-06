@@ -6,7 +6,7 @@
  *   - Delivery KPIs are computed in-browser from fact_workitems / dim_sprint /
  *     fact_cycle_time / fact_appstore_metrics (formulas validated vs. workbook).
  *   - Push A-series come from fact_push_kpis, populated server-side by
- *     etl_push.py from the UAT Admin Analytics API (browser can't call it:
+ *     etl_push.py from the Production Admin Analytics API (browser can't call it:
  *     admin JWT + no CORS). Until synced, those cards show "awaiting sync".
  *   - Not-instrumented KPIs show the required instrumentation, not a number.
  * ====================================================================== */
@@ -347,7 +347,7 @@
     const banner = $("#pushBanner");
     if (!pushTableOk) {
       banner.innerHTML = `<div class="callout warn" style="margin-bottom:16px">
-        <b>Push analytics not yet connected.</b> The eight A-series KPIs are fully specified in the UAT Admin Analytics API
+        <b>Push analytics not yet connected.</b> The eight A-series KPIs are fully specified in the Production Admin Analytics API
         (<span class="mono">/api/admin/analytics/push_notifications</span>), but the browser cannot call it directly
         (admin sign-in required + no cross-origin access). Run <span class="mono">etl_push.py</span> with admin credentials to populate
         <span class="mono">fact_push_kpis</span>; these cards then go live. No placeholder numbers are shown.</div>`;
@@ -378,7 +378,7 @@
     return c;
   }
   const availLabel = a => ({ live: "Live", derived: "Derived", etl: "Admin API", manual: "Manual", none: "Not instrumented" }[a] || a);
-  const sourceShort = k => k.map.table || (k.map.avail === "etl" ? "UAT Admin Analytics" : k.source);
+  const sourceShort = k => k.map.table || (k.map.avail === "etl" ? "Production Admin Analytics" : k.source);
 
   /* ---------- source health ---------- */
   function renderSourceHealth() {
@@ -425,19 +425,29 @@
         scales: { x: { grid: { display: false } }, y: { beginAtZero: true, grid: { color: tc.grid } } } },
     });
 
-    // crash-free daily (iOS) over window
-    const app = DATA.fact_appstore_metrics || [];
-    const byDay = {};
-    app.forEach(x => { if (x.platform !== "ios") return; if (!inWin(x.date, WIN)) return; const b = byDay[x.date] || (byDay[x.date] = { s: 0, c: 0 }); if (x.metric === "sessions") b.s += num(x.value); else if (x.metric === "crashes") b.c += num(x.value); });
-    const days = Object.keys(byDay).sort();
-    const cf = days.map(d => byDay[d].s > 0 ? 100 * (1 - byDay[d].c / byDay[d].s) : null);
+    // crash-free sessions daily over window — prefer real Firebase Crashlytics (both
+    // platforms, mean of daily crash-free sessions %), else iOS App Store proxy.
+    const clRows = (DATA.fact_crashlytics || []).filter(x => x.metric === "crash_free_sessions_pct" && inWin(x.date, WIN));
+    let days, cf;
+    if (clRows.length) {
+      const byDay = {};
+      clRows.forEach(x => { (byDay[x.date] = byDay[x.date] || []).push(num(x.value)); });
+      days = Object.keys(byDay).sort();
+      cf = days.map(d => byDay[d].reduce((s, v) => s + v, 0) / byDay[d].length);
+    } else {
+      const app = DATA.fact_appstore_metrics || [];
+      const byDay = {};
+      app.forEach(x => { if (x.platform !== "ios") return; if (!inWin(x.date, WIN)) return; const b = byDay[x.date] || (byDay[x.date] = { s: 0, c: 0 }); if (x.metric === "sessions") b.s += num(x.value); else if (x.metric === "crashes") b.c += num(x.value); });
+      days = Object.keys(byDay).sort();
+      cf = days.map(d => byDay[d].s > 0 ? 100 * (1 - byDay[d].c / byDay[d].s) : null);
+    }
     mkChart("chartCrash", {
       type: "line",
       data: { labels: days.map(fmtDateShort), datasets: [{ label: "Crash-free %", data: cf, borderColor: "#0ea89a", backgroundColor: "rgba(14,168,154,.12)", fill: true, tension: .3, spanGaps: true, pointRadius: 2 }] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
         scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { grid: { color: tc.grid }, suggestedMin: 98, suggestedMax: 100, ticks: { callback: v => v + "%" } } } },
     });
-    if (!days.length) emptyChartNote("chartCrash", "No iOS session data in this window");
+    if (!days.length) emptyChartNote("chartCrash", "No crash-free data in this window");
   }
   function mkChart(id, cfg) { if (charts[id]) charts[id].destroy(); const c = document.getElementById(id); if (c) charts[id] = new Chart(c, cfg); }
   function emptyChartNote(id, msg) { const c = document.getElementById(id); if (c && c.parentElement) c.parentElement.insertAdjacentHTML("beforeend", `<div style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:12.5px">${esc(msg)}</div>`); }

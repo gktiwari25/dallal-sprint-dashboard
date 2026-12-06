@@ -30,9 +30,9 @@
         <div class="controls">
           <div class="seg" id="periodSeg">
             <button data-p="7d">Last 7 Days</button>
-            <button data-p="30d" class="active">Last 30 Days</button>
+            <button data-p="30d">Last 30 Days</button>
             <button data-p="this_month">This Month</button>
-            <button data-p="last_month">Last Month</button>
+            <button data-p="last_month" class="active">Last Month</button>
             <button data-p="qtd">Quarter to Date</button>
             <button data-p="custom">Custom</button>
           </div>
@@ -92,8 +92,8 @@
               <div class="chartbox"><canvas id="chartCommit"></canvas></div>
             </div>
             <div class="chartcard">
-              <h3>Crash-free sessions — iOS</h3>
-              <div class="sub">Daily, App Store Connect (X1)</div>
+              <h3>Crash-free sessions</h3>
+              <div class="sub">Daily, Firebase Crashlytics — iOS + Android (X1)</div>
               <div class="chartbox"><canvas id="chartCrash"></canvas></div>
             </div>
           </div>
@@ -105,7 +105,7 @@
           <div class="sec-head">
             <span class="kicker">Engagement</span>
             <h2>Push Notifications &amp; Engagement</h2>
-            <span class="sub">UAT Admin Analytics · mapped to workbook A-series</span>
+            <span class="sub">Production Admin Analytics · mapped to workbook A-series</span>
           </div>
           <div id="pushBanner"></div>
           <div class="grid summary" id="pushGrid"></div>
@@ -174,8 +174,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js?v=1"></script>
-  <script src="kpi-catalog.js?v=3"></script>
+  <script src="kpi-catalog.js?v=4"></script>
   <script src="test-coverage.js?v=1"></script>
-  <script src="kpi-command-center.js?v=3"></script>
+  <script src="kpi-command-center.js?v=4"></script>
 </body>
 </html>

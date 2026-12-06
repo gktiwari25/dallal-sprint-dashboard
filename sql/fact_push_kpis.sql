@@ -1,6 +1,6 @@
 -- ===========================================================================
 -- fact_push_kpis — server-side cache of the Alerts & Notifications (A-series)
--- KPIs, fetched from the UAT Admin Analytics API by etl_push.py.
+-- KPIs, fetched from the Production Admin Analytics API by etl_push.py.
 --
 -- WHY THIS TABLE EXISTS
 -- The eight A-series KPIs (A10,A11,A12,A14,A19,A20,A21,A22) are produced by the
