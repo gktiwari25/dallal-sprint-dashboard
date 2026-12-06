@@ -139,6 +139,33 @@
     const dl1 = sprintCommitment(sprintsInWindow(w.from, w.to), items);
     const dl1p = sprintCommitment(sprintsInWindow(w.prevFrom, w.prevTo), items);
     r.DL1 = mk(dl1.rate, "%", dl1p.rate, false, { committed: dl1.committed, delivered: dl1.delivered, sprints: dl1.sprints, basis: dl1.basis });
+    /* DL1 "why < 100%" explainer: per-sprint breakdown, flagging sprints still in
+       progress (their unfinished stories aren't misses — the sprint hasn't ended). */
+    (function () {
+      var now = Date.now();
+      var per = (dl1.sprints || []).map(function (n) {
+        var sc = sprintCommitment([n], items);
+        var startMs = sprintStart(n), endMs = startMs + SLEN * DAY;
+        var status = now < startMs ? "future" : (now < endMs ? "running" : "completed");
+        return { sprint: n, rate: sc.rate, committed: sc.committed, delivered: sc.delivered, basis: sc.basis, status: status, endMs: endMs };
+      });
+      r.DL1.perSprint = per;
+      if (r.DL1.value != null && r.DL1.value < 99.95) {
+        var dmy = function (ms) { return new Date(ms).toLocaleDateString(undefined, { day: "2-digit", month: "short" }); };
+        var u = function (p) { return p.basis === "points" ? "SP" : "stories"; };
+        var full = [], short = [];
+        per.filter(function (p) { return p.status === "running"; }).forEach(function (p) {
+          full.push("Sprint " + p.sprint + " is still running (ends " + dmy(p.endMs) + ") — " + Math.round(p.delivered) + "/" + Math.round(p.committed) + " " + u(p) + " delivered so far; the remaining stories aren't overdue, the sprint hasn't ended.");
+          short.push("Sprint " + p.sprint + " still running — not yet complete");
+        });
+        per.filter(function (p) { return p.status === "completed" && p.rate != null && p.rate < 99.95; }).forEach(function (p) {
+          full.push("Sprint " + p.sprint + " closed at " + Math.round(p.rate) + "% (" + Math.round(p.delivered) + "/" + Math.round(p.committed) + " " + u(p) + ") — carryover to a later sprint.");
+          short.push("Sprint " + p.sprint + " " + Math.round(p.rate) + "%");
+        });
+        r.DL1.deliveryNote = full.length ? full.join(" ") : "Below 100%: some committed stories aren't in a delivered state yet.";
+        r.DL1.deliveryNoteShort = short.length ? ("Why < 100%: " + short.join(" · ")) : "Some committed stories not yet delivered";
+      }
+    })();
 
     /* ---- DL2 releases in period (distinct iOS app_version) ---- */
     const vers = new Set(app.filter(x => x.platform === "ios" && x.app_version && inWin(x.date, w)).map(x => x.app_version));
@@ -373,7 +400,7 @@
        <div class="ktitle">${esc(k.name)}</div>
        ${valHtml}
        <div class="kmeta">${res && !res.na ? trendChip(res) : ""}<span class="status-dot"><span class="d ${st.cls}"></span>${st.label}</span>${comp}</div>
-       <div class="note-inline"><span class="src">◆ ${esc(sourceShort(k))}</span></div>`;
+       <div class="note-inline"><span class="src">◆ ${esc(sourceShort(k))}</span></div>${(id === "DL1" && res && res.deliveryNoteShort) ? `<div class="note-inline" style="color:var(--muted);font-style:italic;margin-top:4px">ⓘ ${esc(res.deliveryNoteShort)}</div>` : ""}`;
     c.addEventListener("click", () => openDrawer(id));
     return c;
   }
@@ -547,10 +574,26 @@
     }
     const target = `<div class="dfield"><div class="lbl">Target</div><div class="val">No approved target in the workbook (base ${esc(k.base)}). Attainment is not shown.</div></div>`;
 
+    // DL1: "Why below 100%" — per-sprint breakdown with in-progress vs carryover status.
+    let dl1note = "";
+    if (id === "DL1" && res && res.perSprint && res.value != null && res.value < 99.95) {
+      const rowsH = res.perSprint.map(p => {
+        const badge = p.status === "running" ? `<span style="color:#b9820a;font-weight:600">in progress (ends ${fmtDateShort(p.endMs)})</span>`
+          : p.status === "future" ? `<span style="color:var(--muted)">not started</span>`
+          : (p.rate != null && p.rate < 99.95 ? `<span style="color:#c62828;font-weight:600">closed · ${Math.round(p.rate)}%</span>` : `<span style="color:#2e7d32;font-weight:600">closed · 100%</span>`);
+        return `<tr><td style="padding:3px 0">Sprint ${p.sprint}</td><td>${Math.round(p.delivered)}/${Math.round(p.committed)} ${p.basis === "points" ? "SP" : "stories"}</td><td>${badge}</td></tr>`;
+      }).join("");
+      dl1note = `<div class="dfield"><div class="lbl">Why below 100%</div><div class="val">${esc(res.deliveryNote)}</div>
+        <table style="width:100%;margin-top:8px;font-size:12.5px;border-collapse:collapse">
+          <thead><tr style="text-align:left;color:var(--muted);border-bottom:1px solid var(--line,#eee)"><th style="font-weight:600">Sprint</th><th style="font-weight:600">Delivered</th><th style="font-weight:600">Status</th></tr></thead>
+          <tbody>${rowsH}</tbody></table></div>`;
+    }
+
     body.innerHTML =
       valBlock +
       `<div class="dfield"><div class="lbl">Definition</div><div class="val">${esc(k.definition)}</div></div>
        <div class="dfield"><div class="lbl">How it is measured</div><div class="val formula">${esc(k.map.formula)}</div></div>` +
+      dl1note +
       comp +
       `<div class="detailchart" id="dChart" style="${drawerChartable(id) ? "" : "display:none"}"><canvas id="dCanvas"></canvas></div>` +
       `<div class="dfield"><div class="lbl">Details</div><dl class="kv">
