@@ -264,9 +264,9 @@ window.KPI_CATALOG = [
     supports: "Anas, Rayan", checks: "Nassar",
     source: "Engineering tools and trackers", frequency: "Daily",
     base: "N/A", measuredToday: "Yes", agreed: "Yes", comment: "Sentry + Crashanalytics",
-    map: { avail: "live", unitKind: "pct", summary: true, table: "fact_appstore_metrics",
-      formula: "100 x (1 - sum(crashes) / sum(sessions)) over the period, iOS only (App Store Connect).",
-      note: "iOS approximation. Only App Store Connect sessions+crashes are in the data; there is no Sentry feed and Android reports crashes but not sessions. Eng SLA reference is 99.5% (not an approved KPI target)." } },
+    map: { avail: "live", unitKind: "pct", summary: true, table: "fact_crashlytics",
+      formula: "Mean of the daily crash-free sessions % across iOS + Android over the period (Firebase Crashlytics). Falls back to 100 x (1 - crashes/sessions) from App Store Connect (iOS) when no Crashlytics rows cover the window.",
+      note: "Live from Firebase Crashlytics (fact_crashlytics, both apps) — real crash-free sessions %, not the old iOS-only App Store proxy. Eng SLA reference is 99.5% (not an approved KPI target)." } },
 
   /* -------------------------- C. ROLLOUT CALENDAR -------------------------- */
   {

@@ -26,7 +26,7 @@
   let PUSH = {};               // period_key -> { kpi_id -> row }
   let pushTableOk = true;      // false if fact_push_kpis is missing
   let lastFetch = null;
-  let period = "30d";
+  let period = "last_month";
   let custom = { from: null, to: null };
   let charts = {};
 
@@ -86,7 +86,7 @@
    *  DATA LOAD
    * ==================================================================== */
   async function loadAll() {
-    const tables = ["fact_workitems", "dim_sprint", "fact_cycle_time", "fact_appstore_metrics", "fact_repo_health"];
+    const tables = ["fact_workitems", "dim_sprint", "fact_cycle_time", "fact_appstore_metrics", "fact_repo_health", "fact_crashlytics"];
     const res = await Promise.all(tables.map(t => sbSelect(t)));
     const EXCL_GIDS = new Set((CFG.EXCLUDE_TASK_GIDS || []).map(g => String(g).trim()));
     tables.forEach((t, i) => {
@@ -133,6 +133,7 @@
     const items = DATA.fact_workitems || [];
     const cyc = DATA.fact_cycle_time || [];
     const app = DATA.fact_appstore_metrics || [];
+    const crashCL = DATA.fact_crashlytics || [];
 
     /* ---- DL1 sprint commitment (delivered SP / committed SP) ---- */
     const dl1 = sprintCommitment(sprintsInWindow(w.from, w.to), items);
@@ -182,10 +183,16 @@
       r.DL9.updated = tc.captured_at || lastFetch;
     } else { r.DL9 = naRes(); }
 
-    /* ---- X1 crash-free sessions (iOS) ---- */
-    r.X1 = crashFree(app, w);
-    const x1p = crashFree(app, { from: w.prevFrom, to: w.prevTo });
-    r.X1.prev = x1p.value; applyTrend(r.X1, false);
+    /* ---- X1 crash-free sessions — prefer real Firebase Crashlytics, else iOS App Store proxy ---- */
+    const clNow = crashFreeCL(crashCL, w);
+    if (clNow) {
+      const clPrev = crashFreeCL(crashCL, { from: w.prevFrom, to: w.prevTo });
+      r.X1 = mk(clNow.value, "%", clPrev ? clPrev.value : null, false, clNow.components);
+    } else {
+      r.X1 = crashFree(app, w);
+      const x1p = crashFree(app, { from: w.prevFrom, to: w.prevTo });
+      r.X1.prev = x1p.value; applyTrend(r.X1, false);
+    }
 
     /* ---- Not-instrumented / manual delivery KPIs ---- */
     ["DL3", "DL8", "F15", "DL10", "LC24", "LC25"].forEach(id => { r[id] = naRes(); });
@@ -243,6 +250,19 @@
     });
     if (sess <= 0) return naRes();
     return mk(100 * (1 - crash / sess), "%", null, false, { sessions: sess, crashes: crash });
+  }
+  // X1 upgrade: real crash-free sessions % from Firebase Crashlytics (fact_crashlytics,
+  // tidy daily rows). Mean of the daily crash_free_sessions_pct across both platforms in
+  // the window. Returns null when no Crashlytics rows cover the window (caller falls back).
+  function crashFreeCL(rows, w) {
+    const inW = (rows || []).filter(x => x.metric === "crash_free_sessions_pct" && x.date >= isoDay(w.from) && x.date <= isoDay(w.to));
+    if (!inW.length) return null;
+    const avg = a => a.reduce((s, v) => s + v, 0) / a.length;
+    const byP = {};
+    inW.forEach(x => { (byP[x.platform] = byP[x.platform] || []).push(num(x.value)); });
+    const comp = { source: "Firebase Crashlytics (crash-free sessions)" };
+    Object.keys(byP).sort().forEach(p => { comp[p] = avg(byP[p]).toFixed(2) + "% avg"; });
+    return { value: avg(inW.map(x => num(x.value))), components: comp };
   }
 
   /* result builders */
