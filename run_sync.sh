@@ -63,6 +63,17 @@ else
   log "SKIP  playstore — PLAY_BUCKET_ID / GOOGLE_APPLICATION_CREDENTIALS not set"
 fi
 
+# --- Firebase Crashlytics (app stability) -> Supabase fact_crashlytics ---------
+# Crash-free rates, crashes, ANRs + top issues for both prod apps. Needs the SA
+# (GOOGLE_APPLICATION_CREDENTIALS, or FIREBASE_CRASHLYTICS_CREDENTIALS) to hold the
+# Firebase Crashlytics Viewer role on dallal-e23a2; until that's granted it logs a
+# 403 per app and lands no rows (handled cleanly — the sync continues).
+if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] || [ -n "${FIREBASE_CRASHLYTICS_CREDENTIALS:-}" ]; then
+  run_step "crashlytics" "$PY" "$DIR/etl_crashlytics.py" --supabase --days "${CRASHLYTICS_WINDOW_DAYS:-30}"
+else
+  log "SKIP  crashlytics — no GOOGLE_APPLICATION_CREDENTIALS / FIREBASE_CRASHLYTICS_CREDENTIALS in .env"
+fi
+
 # --- Engineering (GitHub repo health + vulns) -> Supabase ---------------------
 # Uses the gh CLI (no token env needed). fact_repo_health + fact_vulns.
 run_step "github" "$PY" "$DIR/etl_github.py" --out "$DIR/data" --supabase
