@@ -2333,6 +2333,44 @@
     if (c != null && n > c + 2) return false;  // hide far-future sprints
     return true;
   }
+  // Sprints 20 and 21 were planned and run as one combined sprint, so the whole
+  // dashboard treats them as a SINGLE "Sprint 20 & 21" bucket: sprint 21 is folded
+  // into 20 everywhere (dropdown, filters, velocity, burndown, metrics). Normalized
+  // once at data load (mergeSprints) so the ~20 `String(i.sprint) === String(sprint)`
+  // filter sites keep working unchanged. To merge a different pair later, change these.
+  var MERGE_FROM = 21, MERGE_INTO = 20;
+  function canonSprintNum(n) { n = num(n); return n === MERGE_FROM ? MERGE_INTO : n; }
+  function canonSprintVal(v) { return (num(v) === MERGE_FROM) ? MERGE_INTO : v; }
+  function sprintLabel(n) { return num(n) === MERGE_INTO ? "Sprint 20 & 21" : ("Sprint " + n); }
+  // Fold sprint 21 into 20 across every array that carries a `.sprint` field. For the
+  // dim_sprint rows (committed/delivered totals) a 21 row is summed into the 20 row so
+  // Sprint Health / velocity reflect the combined sprint instead of double-listing it.
+  function mergeSprints() {
+    ["items", "flow", "risks", "retro", "dueChanges", "uatMoves", "reopens", "cycleTime", "burndown"]
+      .forEach(function (k) {
+        (data[k] || []).forEach(function (r) { if (r && r.sprint != null) r.sprint = canonSprintVal(r.sprint); });
+      });
+    if (data.sprints && data.sprints.length) {
+      var groups = {}, order = [];
+      data.sprints.forEach(function (s) {
+        var key = String(canonSprintNum(s.sprint));
+        if (!groups[key]) { groups[key] = []; order.push(key); }
+        groups[key].push(s);
+      });
+      data.sprints = order.map(function (key) {
+        var rows = groups[key];
+        if (rows.length === 1) { rows[0].sprint = canonSprintNum(rows[0].sprint); return rows[0]; }
+        // Base on the row already at the merge target; sum numeric fields from the rest.
+        rows.sort(function (a, b) { return (num(b.sprint) === MERGE_INTO ? 1 : 0) - (num(a.sprint) === MERGE_INTO ? 1 : 0); });
+        var base = {}; for (var p in rows[0]) base[p] = rows[0][p]; base.sprint = canonSprintNum(base.sprint);
+        rows.slice(1).forEach(function (r) {
+          for (var q in r) { if (q !== "sprint" && typeof r[q] === "number" && typeof base[q] === "number") base[q] += r[q]; }
+        });
+        return base;
+      });
+    }
+  }
+
   function windowSprints() {
     var set = {};
     data.sprints.forEach(function (s) { var n = num(s.sprint); if (n > 0) set[n] = 1; });
@@ -2340,14 +2378,15 @@
     // (and any gaps) are selectable even if dim_sprint hasn't been synced yet.
     var c = currentSprint();
     var lo = (MIN_SPRINT != null) ? MIN_SPRINT : (c != null ? c - SPRINT_BACK : null);
-    if (c != null && lo != null) { for (var n = lo; n <= c; n++) set[n] = 1; }
+    // Skip the merged-away sprint (21) so it never reappears as its own dropdown entry.
+    if (c != null && lo != null) { for (var n = lo; n <= c; n++) { if (n !== MERGE_FROM) set[n] = 1; } }
     return Object.keys(set).map(Number).filter(function (n) { return n > 0 && inWindow(n); });
   }
 
   function populateSprintSelect() {
     var sel = el("sprintSel");
     var sprints = windowSprints().sort(function (a, b) { return b - a; });
-    sel.innerHTML = sprints.map(function (n) { return '<option value="' + n + '">Sprint ' + n + "</option>"; }).join("");
+    sel.innerHTML = sprints.map(function (n) { return '<option value="' + n + '">' + sprintLabel(n) + "</option>"; }).join("");
     // Preserve the user's choice across auto-refresh / reload; else the latest sprint
     // that actually has committed work. IMPORTANT: don't default to (or stay on) a
     // sprint whose items are all pre-development (Backlog/Design/Ready-for-Dev) — those
@@ -2359,7 +2398,7 @@
     // lands on the live sprint and advances on its own each sprint boundary. An
     // in-session manual pick (selectedSprint) still wins so the 5-min auto-refresh
     // doesn't yank the user off a sprint they chose. Legacy fallbacks after that.
-    var cal = currentSprint();
+    var cal = canonSprintNum(currentSprint());
     var delivered = sprints.filter(function (n) {
       return data.items.some(function (i) { return String(i.sprint) === String(n) && String(i.is_delivered) === "1"; });
     });
@@ -3463,6 +3502,7 @@
       data.trends = res[16]; data.dueChanges = res[17]; data.uatMoves = res[18]; data.reopens = res[19];
       data.uptimeDaily = res[20]; data.webVitals = res[21]; data.uptimeRaw = res[22]; data.cycleTime = res[23];
       data.crashlytics = res[24] || []; data.crashlyticsIssues = res[25] || [];
+      mergeSprints();   // fold sprint 21 into the combined "Sprint 20 & 21" bucket
       // Accurate reopen counts (Reopen-column moves merged with the manual field),
       // keyed by task — used everywhere instead of the unreliable reopened_count.
       _reopenMap = {};
@@ -3495,6 +3535,7 @@
     var s = window.DALLAL_SAMPLE;
     data.items = s.items || []; data.sprints = s.sprints || []; data.flow = s.flow || []; data.risks = s.risks || [];
     data.burndown = s.burndown || []; data.repos = s.repos || []; data.vulns = s.vulns || [];
+    mergeSprints();   // fold sprint 21 into the combined "Sprint 20 & 21" bucket
     var def = populateSprintSelect();
     el("sampleFlag").textContent = "OFFLINE PREVIEW - bundled sample data (story points estimated). Configure Supabase in config.js for live, login-protected data.";
     show("sampleFlag"); el("updated").textContent = "Sample preview"; render(def); revealContent();
