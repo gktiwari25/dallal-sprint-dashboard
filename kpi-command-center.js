@@ -172,13 +172,23 @@
     r.DL7 = cv.length ? mk(med, "d", medP, true, { n: cv.length, values: cv }) : naRes();
     r.DL7.updated = cyc.length ? (cyc.reduce((m, x) => x.released_at > m ? x.released_at : m, "")) : null;
 
+    /* ---- DL9 automated test coverage of core flows (code scan -> test-coverage.js) ---- */
+    const tc = window.DALLAL_TEST_COVERAGE;
+    if (tc && tc.denominator) {
+      const SHORT = { "Dallal-BE-ROR": "BE", "Dallal-ReactJs": "Web", "Dallal-React-Native-Mobile": "Mobile" };
+      const comp = { "core flows covered": tc.numerator + "/" + tc.denominator };
+      Object.keys(tc.repos || {}).forEach(nm => { const m = tc.repos[nm], s = SHORT[nm] || nm; comp[s + " (" + m.framework + ")"] = m.coverage_pct + "% · " + m.test_files + " test files"; });
+      r.DL9 = mk(tc.pct, "%", null, false, comp);
+      r.DL9.updated = tc.captured_at || lastFetch;
+    } else { r.DL9 = naRes(); }
+
     /* ---- X1 crash-free sessions (iOS) ---- */
     r.X1 = crashFree(app, w);
     const x1p = crashFree(app, { from: w.prevFrom, to: w.prevTo });
     r.X1.prev = x1p.value; applyTrend(r.X1, false);
 
     /* ---- Not-instrumented / manual delivery KPIs ---- */
-    ["DL3", "DL8", "DL9", "F15", "DL10", "LC24", "LC25"].forEach(id => { r[id] = naRes(); });
+    ["DL3", "DL8", "F15", "DL10", "LC24", "LC25"].forEach(id => { r[id] = naRes(); });
 
     /* ---- A-series push (from fact_push_kpis) ---- */
     const pk = PUSH[period] || {};

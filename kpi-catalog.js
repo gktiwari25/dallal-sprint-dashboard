@@ -231,9 +231,9 @@ window.KPI_CATALOG = [
     source: "Engineering tools and trackers", frequency: "Monthly",
     base: "N/A", measuredToday: "No", agreed: "Yes",
     comment: "https://gktiwari25.github.io/dallal-sprint-dashboard",
-    map: { avail: "none", unitKind: "pct", summary: false,
-      formula: "core flows with automated test coverage / 4 core flows (search, listing create, message, register).",
-      note: "Not instrumented. fact_repo_health has code-review coverage %, which is NOT test coverage. Needs a CI coverage report mapped to the 4 named flows." } },
+    map: { avail: "derived", unitKind: "pct", summary: false, table: "test-coverage.js",
+      formula: "core flows with at least one automated test / 4 core flows (search, listing create, message, register). Measured by scan_test_coverage.py across the three repos.",
+      note: "Derived from a code scan (scan_test_coverage.py -> test-coverage.js). Counts flows that have >=1 automated test, NOT enforced line coverage: no SimpleCov on BE; Web/Mobile emit reports but gate no threshold." } },
   {
     id: "F15", name: "Public changelog entries in the month (dallal.com.kw/whats-new)",
     definition: "Entries added to the public changelog in the month.",
