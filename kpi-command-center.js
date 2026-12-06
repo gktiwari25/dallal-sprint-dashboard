@@ -53,7 +53,16 @@
   const anchorStart = new Date(ANCHOR.start + "T00:00:00").getTime();
   const sprintForDate = d => ANCHOR.sprint + Math.floor((new Date(d).getTime() - anchorStart) / (SLEN * DAY));
   const sprintStart = n => anchorStart + (n - ANCHOR.sprint) * SLEN * DAY;
-  const currentSprint = () => (CFG.CURRENT_SPRINT != null) ? CFG.CURRENT_SPRINT : sprintForDate(Date.now());
+  const currentSprint = () => {
+    if (CFG.CURRENT_SPRINT != null) return CFG.CURRENT_SPRINT;
+    // Data-driven: the latest sprint that has substantial committed work in dim_sprint
+    // (Asana's own sprint field), so "current" follows where work is actually tagged
+    // rather than a fixed 14-day cadence that drifts when sprints overrun. Ignores the
+    // near-empty future buckets (1-9 stray tickets). Falls back to the calendar cadence.
+    const ds = (DATA.dim_sprint || []).filter(s => s && s.sprint != null && (num(s.committed_sp) >= 100 || num(s.items) >= 50));
+    if (ds.length) return Math.max.apply(null, ds.map(s => Number(s.sprint)));
+    return sprintForDate(Date.now());
+  };
   function sprintsInWindow(from, to) {
     const out = [];
     const hi = currentSprint() + 1;
@@ -142,20 +151,18 @@
     /* DL1 "why < 100%" explainer: per-sprint breakdown, flagging sprints still in
        progress (their unfinished stories aren't misses — the sprint hasn't ended). */
     (function () {
-      var now = Date.now();
+      var curSp = currentSprint();
       var per = (dl1.sprints || []).map(function (n) {
         var sc = sprintCommitment([n], items);
-        var startMs = sprintStart(n), endMs = startMs + SLEN * DAY;
-        var status = now < startMs ? "future" : (now < endMs ? "running" : "completed");
-        return { sprint: n, rate: sc.rate, committed: sc.committed, delivered: sc.delivered, basis: sc.basis, status: status, endMs: endMs };
+        var status = n > curSp ? "future" : (n === curSp ? "running" : "completed");
+        return { sprint: n, rate: sc.rate, committed: sc.committed, delivered: sc.delivered, basis: sc.basis, status: status };
       });
       r.DL1.perSprint = per;
       if (r.DL1.value != null && r.DL1.value < 99.95) {
-        var dmy = function (ms) { return new Date(ms).toLocaleDateString(undefined, { day: "2-digit", month: "short" }); };
         var u = function (p) { return p.basis === "points" ? "SP" : "stories"; };
         var full = [], short = [];
         per.filter(function (p) { return p.status === "running"; }).forEach(function (p) {
-          full.push("Sprint " + p.sprint + " is still running (ends " + dmy(p.endMs) + ") — " + Math.round(p.delivered) + "/" + Math.round(p.committed) + " " + u(p) + " delivered so far; the remaining stories aren't overdue, the sprint hasn't ended.");
+          full.push("Sprint " + p.sprint + " is the current sprint and still in progress — " + Math.round(p.delivered) + "/" + Math.round(p.committed) + " " + u(p) + " delivered so far; the remaining stories aren't overdue, the sprint hasn't ended.");
           short.push("Sprint " + p.sprint + " still running — not yet complete");
         });
         per.filter(function (p) { return p.status === "completed" && p.rate != null && p.rate < 99.95; }).forEach(function (p) {
@@ -578,7 +585,7 @@
     let dl1note = "";
     if (id === "DL1" && res && res.perSprint && res.value != null && res.value < 99.95) {
       const rowsH = res.perSprint.map(p => {
-        const badge = p.status === "running" ? `<span style="color:#b9820a;font-weight:600">in progress (ends ${fmtDateShort(p.endMs)})</span>`
+        const badge = p.status === "running" ? `<span style="color:#b9820a;font-weight:600">current · in progress</span>`
           : p.status === "future" ? `<span style="color:var(--muted)">not started</span>`
           : (p.rate != null && p.rate < 99.95 ? `<span style="color:#c62828;font-weight:600">closed · ${Math.round(p.rate)}%</span>` : `<span style="color:#2e7d32;font-weight:600">closed · 100%</span>`);
         return `<tr><td style="padding:3px 0">Sprint ${p.sprint}</td><td>${Math.round(p.delivered)}/${Math.round(p.committed)} ${p.basis === "points" ? "SP" : "stories"}</td><td>${badge}</td></tr>`;
